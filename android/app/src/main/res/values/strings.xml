@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">גיטרה בדרך</string>
+    <string name="title_activity_main">גיטרה בדרך</string>
+    <string name="package_name">com.matanjerbi.guitarpath</string>
+    <string name="custom_url_scheme">com.matanjerbi.guitarpath</string>
+</resources>

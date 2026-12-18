@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- מפרט (פיק) -->
+    <path android:fillColor="#FF8A2A" android:pathData="M54,82 C46,74 32,60 32,46 C32,34 42,28 54,28 C66,28 76,34 76,46 C76,60 62,74 54,82 Z"/>
+    <path android:fillColor="#FFB067" android:pathData="M54,32 C64,32 72,37 72,46 C72,48 71.6,50 71,52 C66,42 56,38 40,40 C43,35 48,32 54,32 Z"/>
+    <!-- תו -->
+    <path android:fillColor="#0B0A14" android:pathData="M57,38 L63,40 L63,44 L59,42.8 L59,58 C59,61.3 56.3,64 53,64 C49.7,64 47,62 47,59 C47,56 49.7,54 53,54 C54.5,54 55.9,54.4 57,55.2 Z"/>
+</vector>

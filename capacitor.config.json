@@ -1,0 +1,6 @@
+{
+  "appId": "com.matanjerbi.guitarpath",
+  "appName": "גיטרה בדרך",
+  "webDir": "dist",
+  "android": { "backgroundColor": "#0b0a14" }
+}

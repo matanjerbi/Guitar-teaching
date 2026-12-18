@@ -1,0 +1,12 @@
+import { render } from './synth.mjs';
+import fs from 'fs';
+const [,, kind, out] = process.argv;
+const sr = 48000; let ev = [];
+if (kind === 'em') for (let i = 0; i < 40; i++) ev.push({ type: 'strum', t: 0.5 + i * 1.3, chord: i % 7 === 3 ? 'G' : 'Em', dir: 'D' });
+if (kind === 'change') for (let i = 0; i < 80; i++) ev.push({ type: 'strum', t: 0.5 + i * 0.9, chord: i % 2 ? 'Am' : 'Em', dir: 'D' });
+if (kind === 'beat') for (let i = 0; i < 200; i++) ev.push({ type: 'strum', t: 0.5 + i * 0.5, chord: Math.floor(i / 8) % 2 ? 'Am' : 'Em', dir: 'D' });
+const a = render(ev, sr, ev[ev.length - 1].t + 2);
+const b = Buffer.alloc(44 + a.length * 2);
+b.write('RIFF', 0); b.writeUInt32LE(36 + a.length * 2, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(sr, 24); b.writeUInt32LE(sr * 2, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(a.length * 2, 40);
+for (let i = 0; i < a.length; i++) b.writeInt16LE(Math.max(-32767, Math.min(32767, Math.round(a[i] * 30000))), 44 + i * 2);
+fs.writeFileSync(out, b);
