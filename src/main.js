@@ -149,9 +149,35 @@ function nodeSheet(n) {
 }
 
 // ───────── מיקרופון וכיול ─────────
+// אם מגיע שקט מוחלט או שלא מגיע כלום – מנסים מחדש בהגדרות ברירת המחדל של הטלפון
+async function autoFixMic() {
+  const h = engine.health();
+  if (h.chunks === 0 || h.silent) {
+    await engine.restart({ simple: true });
+    await sleep(800);
+  }
+}
+// באנר שמופיע במסך כשהמיקרופון לא מעביר קול, עם כפתור תיקון
+function micGuard(node) {
+  const bar = el(`<div class="mic-warn" style="display:none"><span>🎤 לא מגיע קול מהמיקרופון</span><button class="btn tiny">תקן</button></div>`);
+  node.prepend(bar);
+  let fixing = false;
+  const iv = setInterval(() => {
+    if (!node.isConnected) return clearInterval(iv);
+    const h = engine.health();
+    bar.style.display = !fixing && (h.stale || h.silent || h.state !== 'running') ? 'flex' : 'none';
+  }, 700);
+  bar.querySelector('button').onclick = async () => {
+    fixing = true; bar.querySelector('span').textContent = '🔄 מפעיל מחדש…'; bar.style.display = 'flex';
+    try { await engine.restart({ simple: engine.health().silent || engine.simple }); engine.setSensitivity(S().gate, S().sens); } catch { toast('אין גישה למיקרופון – בדוק הרשאות'); }
+    await sleep(900); fixing = false; bar.querySelector('span').textContent = '🎤 לא מגיע קול מהמיקרופון';
+  };
+  return () => clearInterval(iv);
+}
 async function ensureMic() {
   try {
     await engine.start();
+    await autoFixMic();
     engine.setSensitivity(S().gate, S().sens);
   } catch (e) {
     const node = el(`<div class="screen center"><div class="big-emo">🎤</div><h2>צריך גישה למיקרופון</h2><p>בלי מיקרופון אני לא שומע אותך מנגן. אשר את ההרשאה בחלון שנפתח, או בהגדרות הטלפון ← אפליקציות ← גיטרה בדרך ← הרשאות.</p><p class="muted">${e.name || ''}</p><button class="btn primary" id="ok">הבנתי</button></div>`);
@@ -172,6 +198,7 @@ function calibrate(first = false) {
       <div class="beats" id="cb"></div>
       <button class="btn primary big" id="cgo">התחל כיול</button></div>`);
     let stop = null, alive = true;
+    micGuard(node);
     const close = openLayer(node, { onClose: () => { alive = false; stop?.(); unl?.(); resolve(); } });
     const meter = setInterval(() => { if (!alive) return clearInterval(meter); node.querySelector('#cm').style.width = Math.min(100, engine.level * 2500) + '%'; }, 50);
     let unl = null;
@@ -255,6 +282,7 @@ function chordLesson(n) {
     <p class="tip">💡 ${CHORDS[chord].tip}</p>
     <div class="meter small"><i id="lm"></i></div></div>`);
   let unl = null, raf = 0;
+  micGuard(node);
   const close = openLayer(node, { onClose: () => { unl?.(); cancelAnimationFrame(raf); store.addPractice((Date.now() - t0) / 1000); } });
   node.querySelector('#x').onclick = close;
   node.querySelector('#pl').onclick = () => engine.playChord(chord);
@@ -298,6 +326,7 @@ function changeTrainer(n) {
     <div class="fb" id="fb"><b>פרוט ${a} כדי להתחיל</b><span>כל פריטה נקייה = מעבר. השעון מתחיל בפריטה הראשונה</span></div>
     <div class="goals"><span class="g1">10 ⭐</span><span class="g2">20 ⭐⭐</span><span class="g3">30 ⭐⭐⭐</span></div></div>`);
   let unl = null, iv = 0;
+  micGuard(node);
   const close = openLayer(node, { onClose: () => { unl?.(); clearInterval(iv); store.addPractice((Date.now() - tStart) / 1000); } });
   node.querySelector('#x').onclick = close;
   const hl = () => { node.querySelector('#pa').classList.toggle('on', target === a); node.querySelector('#pb').classList.toggle('on', target === b); };
@@ -355,6 +384,7 @@ async function playSong(n, { speed = 1, wait = false } = {}) {
       <div class="now-side"><div class="now-next" id="nn"></div><div class="hear"><span class="mic">🎤</span><i class="lvl"><b id="lv"></b></i><span id="hr">…</span></div></div>
     </div></div>`);
   let alive = true, raf = 0, stopMetro = null, unl = null, recUrlP = null;
+  micGuard(node);
   const t0wall = Date.now();
   const close = openLayer(node, {
     onClose: () => { alive = false; cancelAnimationFrame(raf); stopMetro?.(); unl?.(); engine.stopRecording(); KeepAwake.keepAwake && native && KeepAwake.allowSleep().catch(() => {}); store.addPractice((Date.now() - t0wall) / 1000); },
@@ -582,7 +612,7 @@ function renderSettings() {
     <div class="card"><b>🔔 עוצמת מטרונום</b><div class="rng"><input type="range" id="clk" min="0.1" max="1" step="0.05" value="${st.click}"><span id="clkv">${Math.round(st.click * 100)}%</span></div><p class="muted">טיפ: עם אוזניות הזיהוי מדויק יותר.</p></div>
     <div class="card"><b>🎯 מטרה יומית</b><div class="speeds">${[5, 10, 15, 20, 30].map((m) => `<button data-g="${m}" class="${st.goalMin === m ? 'on' : ''}">${m}'</button>`).join('')}</div></div>
     <label class="card tgl"><input type="checkbox" id="lefty" ${st.lefty ? 'checked' : ''}><span></span> 🫲 נגן שמאלי (הפוך דיאגרמות ומסלולים)</label>
-    <div class="card"><b>🧪 בדיקת מיקרופון</b><div class="meter"><i id="tm"></i></div><p class="muted" id="th">לחץ כדי לבדוק מה אני שומע</p><button class="btn ghost" id="test">בדוק</button></div>
+    <div class="card"><b>🧪 בדיקת מיקרופון</b><div class="meter"><i id="tm"></i></div><p class="muted" id="th">לחץ כדי לבדוק מה אני שומע</p><p class="muted diag" id="dgn" dir="ltr"></p><button class="btn ghost" id="test">בדוק</button></div>
     <div class="card"><b>💾 גיבוי התקדמות</b><p class="muted">מעתיק את כל ההתקדמות (כוכבים, XP, כיול) כטקסט. שמור אותו בוואטסאפ/פתקים, ואחרי התקנה מחדש הדבק אותו כאן.</p>
       <div class="row"><button class="btn primary" id="bk">📋 העתק גיבוי</button><button class="btn ghost" id="rs">📥 שחזר</button></div>
       <textarea id="rsTxt" class="bk-txt" placeholder="הדבק כאן את טקסט הגיבוי" style="display:none"></textarea></div>
@@ -622,11 +652,11 @@ function renderSettings() {
       const m = matchChord(chroma, 'Em');
       th.textContent = `שמעתי פריטה · הכי דומה ל-${m.ranked[0][0]} (${Math.round(m.ranked[0][1] * 100)}%), אחריו ${m.ranked[1][0]}`;
     });
-    const iv = setInterval(() => { const m = v.querySelector('#tm'); if (!m || tab !== 'settings') { clearInterval(iv); unl(); return; } m.style.width = Math.min(100, engine.level * 2500) + '%'; }, 60);
+    const iv = setInterval(() => { const m = v.querySelector('#tm'); if (!m || tab !== 'settings') { clearInterval(iv); unl(); return; } m.style.width = Math.min(100, engine.level * 2500) + '%'; const h = engine.health(); v.querySelector('#dgn').textContent = `${h.state} · ${h.sr}Hz · ${h.mode}${h.simple ? '/simple' : ''} · chunks ${h.chunks}${h.silent ? ' · SILENT' : ''}${h.stale ? ' · STALE' : ''} · lvl ${(h.level * 1000).toFixed(1)}`; }, 120);
     setTimeout(() => { clearInterval(iv); unl(); }, 30000);
   };
 }
-async function ensureMicOnly() { try { await engine.start(); engine.setSensitivity(S().gate, S().sens); return true; } catch { toast('אין גישה למיקרופון'); return false; } }
+async function ensureMicOnly() { try { await engine.start(); await autoFixMic(); engine.setSensitivity(S().gate, S().sens); return true; } catch { toast('אין גישה למיקרופון'); return false; } }
 
 // ───────── פתיחה ראשונה ─────────
 function onboarding() {

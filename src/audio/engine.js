@@ -9,19 +9,64 @@ class Engine {
     this.level = 0; this.frames = []; this.ready = false;
   }
 
-  async start() {
-    if (this.ready) { if (this.ctx.state === 'suspended') await this.ctx.resume(); return; }
-    this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } });
+  async start({ simple = false } = {}) {
+    if (this.ready) { await this.wake(); return; }
+    // הגדרות "גולמיות" עדיפות למוזיקה, אבל בחלק מהמכשירים הן מחזירות שקט – אז יש גיבוי
+    const raw = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+    this.stream = await navigator.mediaDevices.getUserMedia({ audio: simple ? true : raw });
+    this.simple = simple;
     this.ctx = new AudioContext({ latencyHint: 'interactive' });
-    await this.ctx.audioWorklet.addModule(workletUrl);
     const src = this.ctx.createMediaStreamSource(this.stream);
-    const node = new AudioWorkletNode(this.ctx, 'gp-capture', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
-    const mute = this.ctx.createGain(); mute.gain.value = 0;
-    src.connect(node); node.connect(mute); mute.connect(this.ctx.destination);
+    const mute = this.ctx.createGain(); mute.gain.value = 0; mute.connect(this.ctx.destination);
     this.out = this.ctx.createGain(); this.out.connect(this.ctx.destination);
     this.resetAnalysis();
-    node.port.onmessage = (ev) => this.onChunk(ev.data);
+    this.chunks = 0; this.zeroChunks = 0; this.lastChunkAt = 0; this.mode = 'worklet';
+    try {
+      await this.ctx.audioWorklet.addModule(workletUrl);
+      const node = new AudioWorkletNode(this.ctx, 'gp-capture', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
+      src.connect(node); node.connect(mute);
+      node.port.onmessage = (ev) => this.onChunk(ev.data);
+      this.node = node;
+    } catch { this.useScriptProcessor(src, mute); }
+    this.src = src; this.mute = mute;
     this.ready = true;
+    await this.wake();
+    // אם תוך שנייה וחצי לא הגיע קול מה-worklet – עוברים לשיטה הישנה
+    await new Promise((r) => setTimeout(r, 1500));
+    if (this.chunks === 0 && this.mode === 'worklet') { await this.wake(); await new Promise((r) => setTimeout(r, 400)); }
+    if (this.chunks === 0 && this.mode === 'worklet') { try { this.src.disconnect(); } catch {} this.useScriptProcessor(this.src, this.mute); }
+  }
+
+  useScriptProcessor(src, mute) {
+    this.mode = 'script';
+    const sp = this.ctx.createScriptProcessor(1024, 1, 1);
+    let frame = 0;
+    sp.onaudioprocess = (e) => {
+      const d = new Float32Array(e.inputBuffer.getChannelData(0));
+      const start = Math.round(e.playbackTime * this.ctx.sampleRate) || frame;
+      frame = start + d.length;
+      this.onChunk({ start, data: d });
+    };
+    src.connect(sp); sp.connect(mute);
+    this.sp = sp;
+  }
+
+  async wake() {
+    if (this.ctx && this.ctx.state !== 'running') { try { await this.ctx.resume(); } catch {} }
+  }
+
+  // האם באמת מגיע קול? מחזיר מצב לאבחון
+  health() {
+    const now = performance.now();
+    return { state: this.ctx?.state, sr: this.ctx?.sampleRate, mode: this.mode, simple: this.simple, chunks: this.chunks, stale: this.ready && now - this.lastChunkAt > 1500, silent: this.chunks > 40 && this.zeroChunks / this.chunks > 0.95, level: this.level };
+  }
+
+  // הפעלה מחדש מלאה (לפעמים המיקרופון "נתקע" או מחזיר שקט)
+  async restart({ simple = false } = {}) {
+    try { this.stream?.getTracks().forEach((t) => t.stop()); } catch {}
+    try { await this.ctx?.close(); } catch {}
+    this.ready = false; this.ctx = null;
+    await this.start({ simple });
   }
 
   resetAnalysis(opts = {}) {
@@ -32,6 +77,9 @@ class Engine {
   setSensitivity(gate, sens = 1) { this.gate = gate; this.sens = sens; if (this.ctx) this.resetAnalysis(); }
 
   onChunk({ start, data }) {
+    this.chunks++; this.lastChunkAt = performance.now();
+    let z = true; for (let i = 0; i < data.length; i += 16) if (data[i] !== 0) { z = false; break; }
+    if (z) this.zeroChunks++;
     const frs = this.an.push(data, start);
     for (const f of frs) {
       this.level = this.level * 0.85 + f.rms * 0.15;
@@ -90,3 +138,6 @@ class Engine {
 }
 
 export const engine = new Engine();
+
+// כל נגיעה במסך מעירה את האודיו (אנדרואיד משהה אותו עד אינטראקציה)
+for (const ev of ['pointerdown', 'touchend', 'click']) document.addEventListener(ev, () => engine.wake(), true);
