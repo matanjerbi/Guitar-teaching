@@ -583,6 +583,9 @@ function renderSettings() {
     <div class="card"><b>🎯 מטרה יומית</b><div class="speeds">${[5, 10, 15, 20, 30].map((m) => `<button data-g="${m}" class="${st.goalMin === m ? 'on' : ''}">${m}'</button>`).join('')}</div></div>
     <label class="card tgl"><input type="checkbox" id="lefty" ${st.lefty ? 'checked' : ''}><span></span> 🫲 נגן שמאלי (הפוך דיאגרמות ומסלולים)</label>
     <div class="card"><b>🧪 בדיקת מיקרופון</b><div class="meter"><i id="tm"></i></div><p class="muted" id="th">לחץ כדי לבדוק מה אני שומע</p><button class="btn ghost" id="test">בדוק</button></div>
+    <div class="card"><b>💾 גיבוי התקדמות</b><p class="muted">מעתיק את כל ההתקדמות (כוכבים, XP, כיול) כטקסט. שמור אותו בוואטסאפ/פתקים, ואחרי התקנה מחדש הדבק אותו כאן.</p>
+      <div class="row"><button class="btn primary" id="bk">📋 העתק גיבוי</button><button class="btn ghost" id="rs">📥 שחזר</button></div>
+      <textarea id="rsTxt" class="bk-txt" placeholder="הדבק כאן את טקסט הגיבוי" style="display:none"></textarea></div>
     <div class="card danger"><b>איפוס התקדמות</b><button class="btn ghost" id="rst">אפס הכל</button></div>
     <p class="muted center">גיטרה בדרך · גרסה ${__APP_VERSION__}</p>`;
   const v = $('#view-settings');
@@ -592,6 +595,23 @@ function renderSettings() {
   v.querySelector('#clk').oninput = (e) => { store.setSetting('click', +e.target.value); v.querySelector('#clkv').textContent = Math.round(e.target.value * 100) + '%'; };
   v.querySelectorAll('[data-g]').forEach((b) => (b.onclick = () => { store.setSetting('goalMin', +b.dataset.g); renderSettings(); }));
   v.querySelector('#lefty').onchange = (e) => store.setSetting('lefty', e.target.checked);
+  v.querySelector('#bk').onclick = async () => {
+    const txt = 'GP1:' + btoa(unescape(encodeURIComponent(JSON.stringify(store.get()))));
+    try { await navigator.clipboard.writeText(txt); toast('✅ הגיבוי הועתק – הדבק אותו בצ׳אט שמור או בפתקים'); }
+    catch { const t = v.querySelector('#rsTxt'); t.style.display = 'block'; t.value = txt; t.select(); toast('סמן והעתק את הטקסט'); }
+  };
+  v.querySelector('#rs').onclick = async () => {
+    const t = v.querySelector('#rsTxt');
+    let txt = t.style.display === 'block' ? t.value.trim() : '';
+    if (!txt) { try { txt = (await navigator.clipboard.readText()).trim(); } catch {} }
+    if (!txt.startsWith('GP1:')) { t.style.display = 'block'; t.value = ''; t.focus(); return toast('הדבק את טקסט הגיבוי בתיבה ולחץ שוב על שחזר'); }
+    try {
+      const data = JSON.parse(decodeURIComponent(escape(atob(txt.slice(4)))));
+      if (!confirm(`לשחזר? (${data.xp || 0} XP, ${Object.keys(data.nodes || {}).length} שלבים) – ההתקדמות הנוכחית תוחלף`)) return;
+      localStorage.setItem('gp.v1', JSON.stringify(data));
+      location.reload();
+    } catch { toast('הטקסט לא תקין'); }
+  };
   v.querySelector('#rst').onclick = () => { if (confirm('לאפס את כל ההתקדמות, הכוכבים וה-XP?')) { const keep = { ...S() }; store.reset(); Object.entries(keep).forEach(([k, x]) => store.setSetting(k, x)); toast('אופס'); render(); } };
   v.querySelector('#test').onclick = async () => {
     if (!(await ensureMicOnly())) return;
