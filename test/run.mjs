@@ -1,5 +1,5 @@
 import { Analyzer, OnsetDetector } from '../src/audio/analysis.js';
-import { compileSong, nodeById, NODES } from '../src/data/songs.js';
+import { compileSong, actById as nodeById } from '../src/data/songs.js';
 import { poolFor, Grader, teacherReport, starsFor } from '../src/grade.js';
 import { CHORDS } from '../src/data/chords.js';
 import { render } from './synth.mjs';
@@ -29,7 +29,7 @@ function simulate(id, mutate = () => {}, { speed = 1, jitter = 0.02 } = {}) {
 const which = process.argv[2];
 if (!which || which === 'clean') for (const id of ['s-waves', 's-skip', 's-bday', 'r-camp', 's-hevenu', 's-grace']) simulate(id);
 if (!which || which === 'mono') for (const id of ['p-open', 'p-ode', 'p-twinkle']) simulate(id);
-if (!which || which === 'arp') for (const id of ['p-arp1', 'p-arp2', 'p-scarb', 'p-house']) simulate(id, () => {}, { jitter: 0.01 });
+if (!which || which === 'arp') for (const id of ['p-arp1', 'p-arp2', 'p-scarb', 'p-house', 'x-penta', 'x-hammer', 'x-bend']) simulate(id, () => {}, { jitter: 0.01 });
 if (!which || which === 'errors') {
   // טעויות: בתיבה 3 מנגן A במקום D, מעברים ל-A מאחרים 150ms, מדלג על מכות בתיבה 6
   simulate('s-skip', (e, p) => {

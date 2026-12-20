@@ -1,4 +1,5 @@
 // "המרוץ": האקורדים והצלילים יורדים לעבר קו הפגיעה בזמן אמת.
+import { displayName } from '../data/chords.js';
 const LANE = ['#ff5d73', '#ffa24c', '#ffd84d', '#5be37d', '#4cc3ff', '#b67cff']; // מיתר 6..1
 const CHORD_COL = { Em: '#4cc3ff', Am: '#b67cff', E: '#2ec4b6', A: '#ff5d73', D: '#ffa24c', G: '#5be37d', C: '#ffd84d', Dm: '#ff7ab6', E7: '#36d6c3', A7: '#ff8f8f', D7: '#ffbe7a', G7: '#8ef0a5', B7: '#9aa5ff', Fmaj7: '#f7a8ff', Em7: '#7fd8ff', Asus2: '#ff9e9e' };
 export const chordColor = (c) => CHORD_COL[c] || '#ffffff';
@@ -59,7 +60,7 @@ export class Highway {
     // תוויות אקורד בתחילת מקטע
     for (const s of song.segments) {
       const t = s.start * spb; if (t < tBot - 1 || t > tTop) continue;
-      const y = Y(t), lbl = s.chord;
+      const y = Y(t), lbl = displayName(s.chord);
       g.font = '800 20px system-ui'; const tw = g.measureText(lbl).width + 22;
       const x = 8;
       g.fillStyle = chordColor(s.chord); roundRect(g, x, y - 34, tw, 28, 14); g.fill();
@@ -88,7 +89,8 @@ export class Highway {
         const x = this.laneX(e.string), col = LANE[e.string];
         g.fillStyle = col; g.beginPath(); g.arc(x, y, 15, 0, 7); g.fill();
         g.fillStyle = '#0b0a14'; g.font = '900 15px system-ui'; g.textAlign = 'center';
-        g.fillText(String(e.fret), x, y + 5.5);
+        g.fillText(e.bend ? (e.fret - 2) + '↑' : String(e.fret), x, y + 5.5);
+        if (e.legato) { g.strokeStyle = col; g.lineWidth = 2; g.beginPath(); g.arc(x, y - 22, 9, Math.PI * 1.1, Math.PI * 1.9); g.stroke(); }
         if (e.durB > 1.1 && e.mono) { g.fillStyle = col + '55'; g.fillRect(x - 4, Y(t + e.durB * spb * 0.9), 8, y - 15 - Y(t + e.durB * spb * 0.9)); }
       }
       g.globalAlpha = 1;

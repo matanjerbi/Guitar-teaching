@@ -1,16 +1,19 @@
 // שיפוט ביצוע: תזמון, אקורד נכון, מיתרים שלא צלצלו, וסיכום "הערות מורה".
-import { TEMPLATES, CHORDS, CHORD_PCS, STRING_NAME, NOTE_NAMES, OPEN_MIDI, pcOf, chordTemplate } from './data/chords.js';
+import { CHORDS, STRING_NAME, NOTE_NAMES, OPEN_MIDI, pcOf, chordTemplate, getTemplate, getPcs, ensureChord, displayName } from './data/chords.js';
 import { midiFromHz } from './audio/analysis.js';
 
 export const cos = (a, b) => { let s = 0, na = 0, nb = 0; for (let i = 0; i < 12; i++) { s += a[i] * b[i]; na += a[i] * a[i]; nb += b[i] * b[i]; } return s / Math.sqrt(na * nb || 1); };
-export const ALL_CHORDS = Object.keys(CHORDS);
+export const ALL_CHORDS = ['Em', 'Am', 'E', 'A', 'D', 'G', 'C', 'Dm', 'E7', 'A7', 'D7', 'G7', 'B7', 'Fmaj7', 'Em7'];
 export const BASIC = ['Em', 'Am', 'E', 'A', 'D', 'G', 'C', 'Dm'];
-export const poolFor = (chords) => [...new Set([...chords, ...BASIC])];
+export const poolFor = (chords) => [...new Set([...chords.map(ensureChord).filter(Boolean), ...BASIC])];
 
+// חיפוש בינארי – המסגרות ממוינות לפי זמן
+export function firstFrame(frames, t) { let lo = 0, hi = frames.length; while (lo < hi) { const m = (lo + hi) >> 1; if (frames[m].t < t) lo = m + 1; else hi = m; } return lo; }
 export function avgChroma(frames, t0, t1, gate = 0) {
   const acc = new Float32Array(12); let n = 0, rms = 0;
-  for (const f of frames) {
-    if (f.t < t0 || f.t > t1) continue;
+  for (let i = firstFrame(frames, t0); i < frames.length; i++) {
+    const f = frames[i];
+    if (f.t > t1) break;
     rms += f.rms;
     if (f.rms < gate) continue;
     for (let k = 0; k < 12; k++) acc[k] += f.chroma[k];
@@ -20,27 +23,27 @@ export function avgChroma(frames, t0, t1, gate = 0) {
 }
 
 // מה שמעתי לעומת מה שציפיתי
-export function matchChord(chroma, expected, pool = ALL_CHORDS) {
-  const ranked = pool.map((c) => [c, cos(chroma, TEMPLATES[c])]).sort((a, b) => b[1] - a[1]);
-  const exp = cos(chroma, TEMPLATES[expected]);
+export function matchChord(chroma, expected, pool = ALL_CHORDS, capo = 0) {
+  const ranked = pool.map((c) => [c, cos(chroma, getTemplate(c, capo))]).sort((a, b) => b[1] - a[1]);
+  const exp = cos(chroma, getTemplate(expected, capo));
   const [best, bestCos] = ranked[0];
   const ok = best === expected || (exp >= bestCos - 0.035 && exp > 0.72);
   return { ok, exp, best: ok ? expected : best, bestCos, ranked };
 }
 
 // אבחון: אילו מיתרים לא צלצלו, ואילו צלילים זרים נשמעו
-export function diagnose(chroma, chord) {
+export function diagnose(chroma, chord, capo = 0) {
   const mx = Math.max(...chroma) || 1;
   const obs = chroma.map((v) => v / mx);
-  const tmpl = TEMPLATES[chord]; const tm = Math.max(...tmpl);
-  const pcs = CHORD_PCS[chord];
+  const tmpl = getTemplate(chord, capo); const tm = Math.max(...tmpl);
+  const pcs = getPcs(chord, capo);
   const { frets } = CHORDS[chord];
   const weak = [];
   for (const pc of pcs) {
     const expected = tmpl[pc] / tm;
     if (expected > 0.25 && obs[pc] < expected * 0.18) {
       // מיתרים שמנגנים את הצליל הזה
-      const strings = frets.map((f, i) => (f >= 0 && pcOf(OPEN_MIDI[i] + f) === pc ? i : -1)).filter((i) => i >= 0);
+      const strings = frets.map((f, i) => (f >= 0 && pcOf(OPEN_MIDI[i] + f + capo) === pc ? i : -1)).filter((i) => i >= 0);
       // מיתר שנלחץ (לא פתוח) – הסבירות שהוא "מת" גבוהה יותר
       weak.push({ pc, strings });
     }
@@ -48,7 +51,7 @@ export function diagnose(chroma, chord) {
   const foreign = [];
   for (let pc = 0; pc < 12; pc++) if (tmpl[pc] / tm < 0.12 && obs[pc] > 0.6) foreign.push(pc);
   // מיתר מושתק שמצלצל?
-  const mutedRinging = frets.map((f, i) => (f < 0 && foreign.includes(pcOf(OPEN_MIDI[i])) ? i : -1)).filter((i) => i >= 0);
+  const mutedRinging = frets.map((f, i) => (f < 0 && foreign.includes(pcOf(OPEN_MIDI[i] + capo)) ? i : -1)).filter((i) => i >= 0);
   return { weak, foreign, mutedRinging };
 }
 
@@ -72,9 +75,9 @@ export const JUDGE_HE = { perfect: 'מושלם!', great: 'מעולה', good: 'ט
 // שופט אינקרמנטלי: מקבל מסגרות והתקפות בזמן אמת וסוגר אירועים כשהחלון שלהם עבר
 export class Grader {
   // events: [{t: ctx-seconds, type, chord, dir, midi, string, mono, bar, beat, segStart, prevChord, idx}]
-  constructor(events, { gate = 0.004, pool = ALL_CHORDS, timingOn = true } = {}) {
+  constructor(events, { gate = 0.004, pool = ALL_CHORDS, timingOn = true, capo = 0, chordCheck = true } = {}) {
     this.events = events.map((e) => ({ ...e }));
-    this.gate = gate; this.pool = pool; this.timingOn = timingOn;
+    this.gate = gate; this.pool = pool; this.timingOn = timingOn; this.capo = capo; this.chordCheck = chordCheck;
     this.frames = []; this.onsets = []; this.used = new Set(); this.hitStr = [];
     this.next = 0; this.score = 0; this.combo = 0; this.maxCombo = 0; this.judged = [];
   }
@@ -132,17 +135,18 @@ export class Grader {
     const end = Math.min(at + Math.max(0.12, Math.min(0.4, (e.dur || 0.5) * 0.85)), at + 0.4);
     if (e.type === 'strum') {
       const { chroma, n } = avgChroma(this.frames, at + 0.05, end, this.gate);
-      if (n >= 2) {
-        const m = matchChord(chroma, e.chord, this.pool);
+      if (!this.chordCheck) { r.chordOk = true; r.heard = null; }
+      else if (n >= 2) {
+        const m = matchChord(chroma, e.chord, this.pool, this.capo);
         r.heard = m.best; r.match = m.exp; r.chordOk = m.ok;
-        const d = diagnose(chroma, e.chord);
+        const d = diagnose(chroma, e.chord, this.capo);
         r.diag = d;
         r.clean = !d.weak.length && !d.mutedRinging.length;
       } else { r.heard = null; r.chordOk = false; }
     } else if (e.type === 'note') {
       r.chordOk = this.checkNote(e, at, end, r);
     }
-    if (!o && !this.timingOn && r.chordOk) { r.timing = 'good'; r.points = 40; }
+    if (!o && (!this.timingOn || e.mono) && r.chordOk) { r.timing = 'good'; r.points = 40; }
     if (r.timing === 'miss') r.ok = false;
     else if (!r.chordOk) { r.ok = false; r.points = Math.round(r.points * 0.25); r.timing = e.type === 'strum' ? 'wrong' : 'note'; }
     else r.ok = true;
@@ -157,22 +161,32 @@ export class Grader {
 
   checkNote(e, at, end, r) {
     if (e.mono) {
-      const ps = this.frames.filter((f) => f.t > at + 0.03 && f.t < Math.min(end, at + 0.2) && f.pitch > 0 && f.conf > 0.6).map((f) => midiFromHz(f.pitch));
+      const midiExp = e.midi + this.capo;
+      const ps = []; for (let i = firstFrame(this.frames, at + 0.03); i < this.frames.length && this.frames[i].t < Math.min(end, at + 0.2); i++) { const f = this.frames[i]; if (f.pitch > 0 && f.conf > 0.6) ps.push(midiFromHz(f.pitch)); }
       if (!ps.length) { r.heard = null; return false; }
       ps.sort((a, b) => a - b);
       const m = Math.round(ps[ps.length >> 1]);
       r.heardMidi = m;
-      return pcOf(m) === pcOf(e.midi);
+      return pcOf(m) === pcOf(midiExp);
     }
     // ארפג'ו: איזה צליל "נכנס" ברגע הפריטה
     const before = avgChroma(this.frames, at - 0.09, at - 0.01, 0).chroma;
     const after = avgChroma(this.frames, at + 0.02, Math.min(end, at + 0.14), 0).chroma;
     const nb = Math.max(...before) || 1, na = Math.max(...after) || 1, scale = Math.max(nb, na);
     const nov = after.map((v, i) => Math.max(0, v - before[i] * 0.9) / scale);
-    const pc = pcOf(e.midi), mx = Math.max(...nov);
+    const pc = pcOf(e.midi + this.capo), mx = Math.max(...nov);
     r.heardPc = nov.indexOf(mx);
     if (mx < 0.02) return true; // לא ניתן לקבוע – לא מענישים
     return nov[pc] >= mx * 0.35 || (after[pc] / na > 0.45 && nov[pc] > 0.015);
+  }
+
+  // זרימה: כמה מהמכות נוגנו בכלל (בלי קשר לאקורד), וכמה "עצירות" (2+ מכות רצופות שנעלמו)
+  flow() {
+    const st = this.judged.filter((r) => r.ev.type === 'strum' || r.ev.mono);
+    if (!st.length) return { flow: 1, stops: 0 };
+    let stops = 0, run = 0;
+    for (const r of st) { if (r.timing === 'miss') { run++; if (run === 2) stops++; } else run = 0; }
+    return { flow: st.filter((r) => r.timing !== 'miss').length / st.length, stops };
   }
 
   accuracy() {

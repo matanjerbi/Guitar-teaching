@@ -15,6 +15,21 @@ class Engine {
     const raw = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
     this.stream = await navigator.mediaDevices.getUserMedia({ audio: simple ? true : raw });
     this.simple = simple;
+    // אוזניות בלוטות׳ עם מיקרופון גונבות לפעמים את הקלט – מעדיפים את המיקרופון של הטלפון
+    try {
+      const BT = /bluetooth|headset|hands-?free|buds|airpods|\bbt\b|sco/i;
+      const label = this.stream.getAudioTracks()[0]?.label || '';
+      if (BT.test(label)) {
+        const devs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput' && d.deviceId && !BT.test(d.label));
+        const pick = devs.find((d) => /built|internal|phone|bottom|מובנה/i.test(d.label)) || devs.find((d) => d.deviceId !== 'default') || devs[0];
+        if (pick) {
+          this.stream.getTracks().forEach((t) => t.stop());
+          this.stream = await navigator.mediaDevices.getUserMedia({ audio: { ...(simple ? {} : raw), deviceId: { exact: pick.deviceId } } });
+        }
+      }
+      this.inputLabel = this.stream.getAudioTracks()[0]?.label || '';
+      this.btInput = BT.test(this.inputLabel);
+    } catch {}
     this.ctx = new AudioContext({ latencyHint: 'interactive' });
     const src = this.ctx.createMediaStreamSource(this.stream);
     const mute = this.ctx.createGain(); mute.gain.value = 0; mute.connect(this.ctx.destination);
@@ -58,7 +73,7 @@ class Engine {
   // האם באמת מגיע קול? מחזיר מצב לאבחון
   health() {
     const now = performance.now();
-    return { state: this.ctx?.state, sr: this.ctx?.sampleRate, mode: this.mode, simple: this.simple, chunks: this.chunks, stale: this.ready && now - this.lastChunkAt > 1500, silent: this.chunks > 40 && this.zeroChunks / this.chunks > 0.95, level: this.level };
+    return { input: this.inputLabel, bt: this.btInput, state: this.ctx?.state, sr: this.ctx?.sampleRate, mode: this.mode, simple: this.simple, chunks: this.chunks, stale: this.ready && now - this.lastChunkAt > 1500, silent: this.chunks > 40 && this.zeroChunks / this.chunks > 0.95, level: this.level };
   }
 
   // הפעלה מחדש מלאה (לפעמים המיקרופון "נתקע" או מחזיר שקט)

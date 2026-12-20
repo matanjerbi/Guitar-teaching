@@ -9,7 +9,9 @@ const DEFAULT = () => ({
   daily: { date: today(), secs: 0 },
   badges: {}, // id → iso date
   history: [], // {id, date, score, stars, acc, speed}
-  settings: { latency: null, gate: 0.004, sens: 1, click: 0.6, goalMin: 10, onboarded: false, lefty: false },
+  settings: { latency: null, latencyHP: null, headphones: false, backing: true, backVol: 0.7, gate: 0.004, sens: 1, click: 0.6, goalMin: 20, onboarded: false, placed: false, lefty: false, guitar: 'classical' },
+  mySongs: [],
+  stations: {},
   stats: { strums: 0, minutes: 0, bestChanges: {} },
 });
 
@@ -23,6 +25,9 @@ export const get = () => S;
 export const settings = () => S.settings;
 export function setSetting(k, v) { S.settings[k] = v; save(); }
 export function reset() { S = DEFAULT(); save(); }
+// השהיה לפי פרופיל הפלט הנוכחי (רמקול / אוזניות)
+export const latency = () => (S.settings.headphones ? S.settings.latencyHP ?? S.settings.latency : S.settings.latency);
+export function setLatency(v) { if (S.settings.headphones) S.settings.latencyHP = v; else S.settings.latency = v; save(); }
 
 // ───── רמות ─────
 export const TITLES = ['מתחיל מוחלט', 'פורט ראשון', 'נגן מדורה', 'נגן סלון', 'מלווה שירה', 'נגן במה', 'גיטריסט', 'גיטריסט מתקדם', 'וירטואוז', 'אגדת רוק'];
@@ -95,6 +100,7 @@ export function recordResult(node, { score, stars, acc, maxCombo = 0, speed = 1,
   n.stars = Math.max(prev.stars || 0, stars);
   n.acc = Math.max(prev.acc || 0, acc || 0);
   if (stars) n.bestSpeed = Math.max(prev.bestSpeed || 0, speed);
+  if (speed >= 1) n.fullStars = Math.max(prev.fullStars || 0, stars);
   let xp = Math.round(15 + score / 120) + starGain * 60 + (firstClear ? 80 : 0) + (newBest && prev.best ? 20 : 0);
   S.xp += xp;
   S.history.unshift({ id: node.id, date: new Date().toISOString(), score, stars, acc, speed, ...extra });
@@ -102,16 +108,16 @@ export function recordResult(node, { score, stars, acc, maxCombo = 0, speed = 1,
   const newBadges = [];
   const give = (id) => { const b = award(id); if (b) newBadges.push(b); };
   if (stars) give('first');
-  if (stars && node.kind === 'song') give('song');
-  if (stars === 3 && node.kind === 'song') give('perfect');
-  if (stars === 3 && node.kind === 'song' && speed >= 1) give('full');
+  if (stars && node.kind === 'song' && !node.drill) give('song');
+  if (stars === 3 && node.kind === 'song' && !node.drill) give('perfect');
+  if (stars === 3 && node.kind === 'song' && !node.drill && speed >= 1) give('full');
   if (maxCombo >= 25) give('combo25');
   if (maxCombo >= 60) give('combo60');
   if (extra.changes >= 30) give('changes30');
   if (S.streak.count >= 3) give('streak3');
   if (S.streak.count >= 7) give('streak7');
   if (node.id === 'p-arp1' && stars) give('picker');
-  const chordsLearned = Object.keys(S.nodes).filter((id) => id.startsWith('c-') && !id.includes('-', 2) && S.nodes[id].stars).length;
+  const chordsLearned = Object.values(S.skills?.chords || {}).filter((x) => x.s >= 70).length;
   if (chordsLearned >= 8) give('chords8');
   save();
   const after = levelInfo();
